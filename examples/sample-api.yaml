@@ -1,0 +1,195 @@
+openapi: 3.0.3
+info:
+  title: Bookstore API
+  version: 1.0.0
+  description: >-
+    A small synthetic bookstore API used to demonstrate the AI-readiness
+    auditor. It deliberately mixes well- and poorly-documented operations so the
+    score lands in a realistic mid-range. All data is fictional.
+servers:
+  - url: https://api.example-bookstore.test/v1
+
+paths:
+  /books:
+    # --- Well-documented operation: should produce zero findings ------------
+    get:
+      operationId: listBooks
+      summary: List books
+      description: >-
+        Returns a paginated list of books in the catalogue. Use page and
+        pageSize to walk through large catalogues.
+      tags: [books]
+      parameters:
+        - name: page
+          in: query
+          description: 1-based page number to retrieve.
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          description: Number of books to return per page (max 100).
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: A page of books.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookList"
+        "400":
+          description: Invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    # --- Poorly-documented: no summary/description/tags, no body desc, no 4xx
+    post:
+      operationId: createBook
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookInput"
+      responses:
+        "201":
+          description: The created book.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+
+  /books/{bookId}:
+    parameters:
+      # Path parameter with no description, no type and no value grounding.
+      - name: bookId
+        in: path
+        required: true
+        schema: {}
+    # --- Partially-documented: missing description and error response -------
+    get:
+      operationId: getBook
+      summary: Get a book
+      tags: [books]
+      responses:
+        "200":
+          description: The requested book.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+
+    # --- Well-documented except for a missing error response ----------------
+    delete:
+      operationId: deleteBook
+      summary: Delete a book
+      description: Removes a book from the catalogue.
+      tags: [books]
+      responses:
+        "204":
+          description: Book deleted.
+
+  /authors:
+    # --- Well-documented except one undocumented param and no error response
+    get:
+      operationId: listAuthors
+      summary: List authors
+      description: Returns authors, optionally filtered by name.
+      tags: [authors]
+      parameters:
+        - name: name
+          in: query
+          description: Case-insensitive substring to filter author names by.
+          schema:
+            type: string
+            example: rivera
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: A list of authors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorList"
+
+components:
+  schemas:
+    Book:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Stable identifier for the book.
+        title:
+          type: string
+          description: Display title of the book.
+        # Undescribed properties below.
+        authorId:
+          type: string
+        price:
+          type: number
+        inStock:
+          type: boolean
+
+    BookInput:
+      type: object
+      properties:
+        title:
+          type: string
+          description: Display title of the book.
+        authorId:
+          type: string
+          description: Identifier of the book's author.
+        # Undescribed property below.
+        price:
+          type: number
+
+    BookList:
+      type: object
+      properties:
+        items:
+          type: array
+          description: The books on this page.
+          items:
+            $ref: "#/components/schemas/Book"
+        total:
+          type: integer
+          description: Total number of books across all pages.
+
+    AuthorList:
+      type: object
+      properties:
+        items:
+          type: array
+          description: The authors on this page.
+          items:
+            $ref: "#/components/schemas/Author"
+        total:
+          type: integer
+          description: Total number of authors matched.
+
+    Author:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Stable identifier for the author.
+        name:
+          type: string
+          description: Full display name of the author.
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code.
+        message:
+          type: string
+          description: Human-readable error description.

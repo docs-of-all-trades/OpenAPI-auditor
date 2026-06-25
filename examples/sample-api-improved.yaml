@@ -1,0 +1,228 @@
+openapi: 3.0.3
+info:
+  title: Bookstore API
+  version: 1.0.0
+  description: >-
+    A small synthetic bookstore API. This is the improved revision of
+    examples/sample-api.yaml with every AI-readiness finding fixed, used to
+    demonstrate the measure -> fix -> re-measure loop. All data is fictional.
+servers:
+  - url: https://api.example-bookstore.test/v1
+
+paths:
+  /books:
+    get:
+      operationId: listBooks
+      summary: List books
+      description: >-
+        Returns a paginated list of books in the catalogue. Use page and
+        pageSize to walk through large catalogues.
+      tags: [books]
+      parameters:
+        - name: page
+          in: query
+          description: 1-based page number to retrieve.
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          description: Number of books to return per page (max 100).
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: A page of books.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookList"
+        "400":
+          description: Invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    post:
+      operationId: createBook
+      summary: Create a book
+      description: >-
+        Adds a new book to the catalogue and returns the created record,
+        including its server-assigned id.
+      tags: [books]
+      requestBody:
+        description: The book to create.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookInput"
+      responses:
+        "201":
+          description: The created book.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+        "400":
+          description: Invalid book payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /books/{bookId}:
+    parameters:
+      - name: bookId
+        in: path
+        required: true
+        description: Stable identifier of the book.
+        schema:
+          type: string
+          example: bk_12345
+    get:
+      operationId: getBook
+      summary: Get a book
+      description: Returns a single book by its identifier.
+      tags: [books]
+      responses:
+        "200":
+          description: The requested book.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+        "404":
+          description: No book with the given id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      operationId: deleteBook
+      summary: Delete a book
+      description: Removes a book from the catalogue. Idempotent.
+      tags: [books]
+      responses:
+        "204":
+          description: Book deleted.
+        "404":
+          description: No book with the given id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /authors:
+    get:
+      operationId: listAuthors
+      summary: List authors
+      description: Returns authors, optionally filtered by name.
+      tags: [authors]
+      parameters:
+        - name: name
+          in: query
+          description: Case-insensitive substring to filter author names by.
+          schema:
+            type: string
+            example: rivera
+        - name: limit
+          in: query
+          description: Maximum number of authors to return.
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: A list of authors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorList"
+        "400":
+          description: Invalid filter parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+components:
+  schemas:
+    Book:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Stable identifier for the book.
+        title:
+          type: string
+          description: Display title of the book.
+        authorId:
+          type: string
+          description: Identifier of the book's author.
+        price:
+          type: number
+          description: Retail price in USD.
+        inStock:
+          type: boolean
+          description: Whether the book is currently available to purchase.
+
+    BookInput:
+      type: object
+      properties:
+        title:
+          type: string
+          description: Display title of the book.
+        authorId:
+          type: string
+          description: Identifier of the book's author.
+        price:
+          type: number
+          description: Retail price in USD.
+
+    BookList:
+      type: object
+      properties:
+        items:
+          type: array
+          description: The books on this page.
+          items:
+            $ref: "#/components/schemas/Book"
+        total:
+          type: integer
+          description: Total number of books across all pages.
+
+    Author:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Stable identifier for the author.
+        name:
+          type: string
+          description: Full display name of the author.
+
+    AuthorList:
+      type: object
+      properties:
+        items:
+          type: array
+          description: The authors on this page.
+          items:
+            $ref: "#/components/schemas/Author"
+        total:
+          type: integer
+          description: Total number of authors matched.
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code.
+        message:
+          type: string
+          description: Human-readable error description.

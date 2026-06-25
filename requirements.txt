@@ -1,0 +1,3 @@
+# Python dependencies for scripts/score.py
+# Spectral itself is a Node tool: install with `npm install @stoplight/spectral-cli`.
+PyYAML>=6.0

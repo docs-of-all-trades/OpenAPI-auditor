@@ -1,0 +1,206 @@
+# ai-readiness.yaml
+#
+# A Spectral ruleset that measures how consumable an OpenAPI 3.x spec is for
+# LLM agents (tool-calling, RAG retrieval, code generation).
+#
+# Every rule maps to a concrete way an under-documented spec degrades agent
+# behaviour. There are exactly 15 rules. No filler.
+#
+# Severity convention (consumed by scripts/score.py):
+#   error = breaks tool selection or argument/return inference     (weight 3)
+#   warn  = forces the agent to guess; raises hallucination risk   (weight 2)
+#   info  = removes useful grounding signal                        (weight 1)
+
+rules:
+  # 1. Agents address callable tools by operationId. No operationId => no stable
+  #    handle => the agent cannot reliably reference or invoke the endpoint.
+  ai-operation-operationid:
+    description: Every operation must declare an operationId.
+    message: "{{path}}: operation has no operationId. Agents identify callable tools by operationId; without one the endpoint cannot be referenced as a tool."
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then:
+      field: operationId
+      function: truthy
+
+  # 2. operationId becomes the function name in tool-calling schemas. Names with
+  #    spaces/slashes/punctuation get mangled or rejected by function-calling APIs.
+  ai-operationid-valid-identifier:
+    description: operationId must be a clean identifier usable as a function name.
+    message: "{{path}}: operationId \"{{value}}\" is not a valid identifier. Tool-calling APIs use operationId as the function name; it must match ^[a-zA-Z][a-zA-Z0-9_]*$."
+    severity: warn
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].operationId"
+    then:
+      function: pattern
+      functionOptions:
+        match: "^[a-zA-Z][a-zA-Z0-9_]*$"
+
+  # 3. Agents rank candidate tools by their summary. A missing summary makes the
+  #    tool nearly invisible during selection.
+  ai-operation-summary:
+    description: Every operation must have a short summary.
+    message: "{{path}}: operation has no summary. Agents rank and select tools primarily by summary; without one this tool is unlikely to be chosen even when correct."
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then:
+      field: summary
+      function: truthy
+
+  # 4. The operation description is the reasoning context the agent uses to decide
+  #    whether and how to call the tool.
+  ai-operation-description:
+    description: Every operation should have a description.
+    message: "{{path}}: operation has no description. Agents use the description to reason about when and how to call a tool; without it calls are made on guesswork."
+    severity: warn
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then:
+      field: description
+      function: truthy
+
+  # 5. Tags let agents group related tools and narrow large tool menus.
+  ai-operation-tags:
+    description: Operations should be tagged for grouping.
+    message: "{{path}}: operation has no tags. Agents use tags to group and filter large tool menus; untagged operations are harder to surface."
+    severity: info
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then:
+      field: tags
+      function: truthy
+
+  # 6. Parameter descriptions are how the agent infers what an argument means.
+  #    Missing descriptions are a leading cause of hallucinated argument values.
+  ai-parameter-description:
+    description: Every parameter must be described.
+    message: "{{path}}: parameter has no description. Agents infer argument meaning from parameter descriptions; missing ones are a leading cause of hallucinated arguments."
+    severity: error
+    given:
+      - "$.paths[*][get,put,post,delete,patch,options,head,trace].parameters[*]"
+      - "$.paths[*].parameters[*]"
+    then:
+      field: description
+      function: truthy
+
+  # 7. Without a declared type the agent cannot serialise the argument correctly
+  #    (string vs integer vs boolean).
+  ai-parameter-typed:
+    description: Every parameter must declare a schema type.
+    message: "{{path}}: parameter schema has no type. Agents need the declared type to serialise arguments; an untyped parameter forces a guess between string/integer/boolean."
+    severity: error
+    given:
+      - "$.paths[*][get,put,post,delete,patch,options,head,trace].parameters[*]"
+      - "$.paths[*].parameters[*]"
+    then:
+      field: schema.type
+      function: truthy
+
+  # 8. Enums, examples, formats or defaults ground the agent on legal values.
+  #    Their absence widens the space of invalid calls.
+  ai-parameter-value-grounding:
+    description: Parameters should ground legal values via enum, example, format or default.
+    message: "{{path}}: parameter gives no enum, example, format or default. Agents have nothing to ground argument values on and will invent them."
+    severity: info
+    given:
+      - "$.paths[*][get,put,post,delete,patch,options,head,trace].parameters[*].schema"
+      - "$.paths[*].parameters[*].schema"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          anyOf:
+            - required: [enum]
+            - required: [example]
+            - required: [format]
+            - required: [default]
+
+  # 9. The request body description tells the agent what payload to construct.
+  ai-request-body-description:
+    description: Request bodies must be described.
+    message: "{{path}}: request body has no description. Agents construct payloads from the request body description; without it the body is assembled by guesswork."
+    severity: warn
+    given: "$.paths[*][post,put,patch].requestBody"
+    then:
+      field: description
+      function: truthy
+
+  # 10. Without a request-body schema the agent cannot know the payload shape and
+  #     will emit structurally invalid bodies.
+  ai-request-body-schema:
+    description: Request body media types must declare a schema.
+    message: "{{path}}: request body media type has no schema. Agents cannot determine the payload shape and will emit structurally invalid bodies."
+    severity: error
+    given: "$.paths[*][post,put,patch].requestBody.content[*]"
+    then:
+      field: schema
+      function: truthy
+
+  # 11. With no success response declared the agent cannot tell what a successful
+  #     call returns, breaking any downstream chaining.
+  ai-success-response-present:
+    description: Every operation must declare a success (2xx) response.
+    message: "{{path}}: no 2xx response declared. Agents cannot tell what a successful call returns, which breaks chaining the result into the next step."
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          anyOf:
+            - required: ["200"]
+            - required: ["201"]
+            - required: ["202"]
+            - required: ["204"]
+            - required: ["2XX"]
+
+  # 12. The response description explains what the returned data means, which the
+  #     agent needs to summarise or act on it.
+  ai-response-description:
+    description: Responses must be described.
+    message: "{{path}}: response has no description. Agents rely on the response description to interpret returned data; without it results are misread."
+    severity: warn
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses[*]"
+    then:
+      field: description
+      function: truthy
+
+  # 13. Without a response schema the agent cannot predict the output shape, which
+  #     blocks reliable field extraction (RAG) and result chaining (tool-calling).
+  ai-response-schema:
+    description: Success response media types must declare a schema.
+    message: "{{path}}: response media type has no schema. Agents cannot predict the output shape, blocking field extraction and chaining the result into later calls."
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses[*].content[*]"
+    then:
+      field: schema
+      function: truthy
+
+  # 14. Documented error responses let the agent detect and repair failed calls
+  #     instead of treating any non-200 as opaque.
+  ai-error-responses-documented:
+    description: Operations should document at least one client-error (4xx) response.
+    message: "{{path}}: no 4xx response documented. Agents cannot anticipate or repair failed calls and will treat every non-success as an opaque error."
+    severity: warn
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          anyOf:
+            - required: ["400"]
+            - required: ["401"]
+            - required: ["403"]
+            - required: ["404"]
+            - required: ["409"]
+            - required: ["422"]
+            - required: ["429"]
+            - required: ["4XX"]
+
+  # 15. Field-level descriptions are how the agent maps response/request fields to
+  #     meaning. Undescribed properties are silently misinterpreted.
+  ai-schema-property-description:
+    description: Schema properties should be described.
+    message: "{{path}}: schema property has no description. Agents map fields to meaning via property descriptions; undescribed properties are silently misinterpreted."
+    severity: warn
+    given: "$.components.schemas[*].properties[*]"
+    then:
+      field: description
+      function: truthy
